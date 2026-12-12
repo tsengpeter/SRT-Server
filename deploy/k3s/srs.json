@@ -1,0 +1,207 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "v1",
+      "kind": "Namespace",
+      "metadata": {
+        "name": "srs-streaming"
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "ConfigMap",
+      "metadata": {
+        "name": "srs-config",
+        "namespace": "srs-streaming"
+      },
+      "data": {
+        "srs.conf": "listen 1935;\nmax_connections 100;\ndaemon off;\npid /tmp/srs.pid;\nsrs_log_tank console;\nsrs_log_level warn;\nhttp_api { enabled on; listen 1985; }\nhttp_server { enabled on; listen 8080; dir /data; }\nexporter { enabled on; listen 9972; label aws-tokyo; tag srt; }\nsrt_server {\n    enabled on;\n    listen 10080;\n    maxbw 1000000000;\n    connect_timeout 4000;\n    peer_idle_timeout 10000;\n    latency 120;\n    peerlatency 120;\n    recvlatency 120;\n    tlpktdrop on;\n    tsbpdmode on;\n    sendbuf 2000000;\n    recvbuf 2000000;\n}\nvhost __defaultVhost__ {\n    tcp_nodelay on;\n    srt { enabled on; srt_to_rtmp on; }\n    hls { enabled on; hls_path /data; hls_fragment 2; hls_window 10; }\n    http_remux { enabled on; mount /[app]/[stream].flv; }\n}\n"
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "Deployment",
+      "metadata": {
+        "name": "srs",
+        "namespace": "srs-streaming"
+      },
+      "spec": {
+        "replicas": 1,
+        "strategy": {
+          "type": "Recreate"
+        },
+        "selector": {
+          "matchLabels": {
+            "app": "srs"
+          }
+        },
+        "template": {
+          "metadata": {
+            "labels": {
+              "app": "srs"
+            }
+          },
+          "spec": {
+            "automountServiceAccountToken": false,
+            "nodeSelector": {
+              "kubernetes.io/hostname": "auction-prod-01"
+            },
+            "terminationGracePeriodSeconds": 30,
+            "securityContext": {
+              "seccompProfile": {
+                "type": "RuntimeDefault"
+              }
+            },
+            "containers": [
+              {
+                "name": "srs",
+                "image": "ossrs/srs:6.0.184",
+                "imagePullPolicy": "IfNotPresent",
+                "command": [
+                  "./objs/srs",
+                  "-c",
+                  "/etc/srs/srs.conf"
+                ],
+                "env": [
+                  {
+                    "name": "SRS_SRT_SERVER_PASSPHRASE",
+                    "valueFrom": {
+                      "secretKeyRef": {
+                        "name": "srs-auth",
+                        "key": "passphrase"
+                      }
+                    }
+                  },
+                  {
+                    "name": "SRS_SRT_SERVER_PBKEYLEN",
+                    "value": "16"
+                  }
+                ],
+                "ports": [
+                  {
+                    "name": "srt",
+                    "containerPort": 10080,
+                    "hostPort": 10080,
+                    "hostIP": "172.26.15.235",
+                    "protocol": "UDP"
+                  },
+                  {
+                    "name": "api",
+                    "containerPort": 1985
+                  },
+                  {
+                    "name": "metrics",
+                    "containerPort": 9972
+                  },
+                  {
+                    "name": "http",
+                    "containerPort": 8080
+                  }
+                ],
+                "resources": {
+                  "requests": {
+                    "cpu": "100m",
+                    "memory": "128Mi"
+                  },
+                  "limits": {
+                    "cpu": "1",
+                    "memory": "512Mi"
+                  }
+                },
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "capabilities": {
+                    "drop": [
+                      "ALL"
+                    ]
+                  }
+                },
+                "startupProbe": {
+                  "httpGet": {
+                    "path": "/api/v1/versions",
+                    "port": "api"
+                  },
+                  "periodSeconds": 3,
+                  "failureThreshold": 30
+                },
+                "readinessProbe": {
+                  "httpGet": {
+                    "path": "/api/v1/versions",
+                    "port": "api"
+                  },
+                  "periodSeconds": 10
+                },
+                "livenessProbe": {
+                  "httpGet": {
+                    "path": "/api/v1/versions",
+                    "port": "api"
+                  },
+                  "periodSeconds": 15,
+                  "failureThreshold": 3
+                },
+                "volumeMounts": [
+                  {
+                    "name": "config",
+                    "mountPath": "/etc/srs",
+                    "readOnly": true
+                  },
+                  {
+                    "name": "media",
+                    "mountPath": "/data"
+                  }
+                ]
+              }
+            ],
+            "volumes": [
+              {
+                "name": "config",
+                "configMap": {
+                  "name": "srs-config"
+                }
+              },
+              {
+                "name": "media",
+                "emptyDir": {
+                  "sizeLimit": "256Mi"
+                }
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {
+        "name": "srs",
+        "namespace": "srs-streaming"
+      },
+      "spec": {
+        "type": "ClusterIP",
+        "selector": {
+          "app": "srs"
+        },
+        "ports": [
+          {
+            "name": "metrics",
+            "port": 9972,
+            "targetPort": "metrics"
+          },
+          {
+            "name": "api",
+            "port": 1985,
+            "targetPort": "api"
+          },
+          {
+            "name": "http",
+            "port": 8080,
+            "targetPort": "http"
+          }
+        ]
+      }
+    }
+  ]
+}

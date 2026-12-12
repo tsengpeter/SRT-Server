@@ -1,0 +1,8 @@
+.env
+__pycache__/
+*.pyc
+logs/
+secrets/
+.local/
+*.xapk
+!/IRL+Pro_3.5.23_APKPure.xapk

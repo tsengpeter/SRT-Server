@@ -1,0 +1,23 @@
+name: srs-stream-server
+
+services:
+  srs:
+    image: ossrs/srs:6
+    container_name: srs
+    restart: unless-stopped
+    command: ["./objs/srs", "-c", "conf/srs.conf"]
+    environment:
+      SRS_SRT_SERVER_PASSPHRASE: "${SRT_PASSPHRASE:-}"
+      SRS_SRT_SERVER_PBKEYLEN: "${SRT_PBKEYLEN:-16}"
+    ports:
+      - "${SRT_PORT:-10080}:10080/udp"
+      - "127.0.0.1:${RTMP_PORT:-1935}:1935/tcp"
+      - "127.0.0.1:${SRS_API_PORT:-1985}:1985/tcp"
+      - "127.0.0.1:${HTTP_PORT:-8080}:8080/tcp"
+    volumes:
+      - ./conf/srs.conf:/usr/local/srs/conf/srs.conf:ro
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
